@@ -1,0 +1,11 @@
+{
+  "appId": "com.crownofashes.game",
+  "appName": "تاج الرماد",
+  "webDir": "www",
+  "backgroundColor": "#07060a",
+  "android": {
+    "backgroundColor": "#07060a",
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  }
+}

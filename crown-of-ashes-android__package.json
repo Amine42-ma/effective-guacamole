@@ -1,0 +1,12 @@
+{
+  "name": "crown-of-ashes",
+  "version": "3.0.0",
+  "description": "Crown of Ashes — Veloren-inspired voxel action RPG for Android (Capacitor)",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "dependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/cli": "^6.1.2",
+    "@capacitor/core": "^6.1.2"
+  }
+}
