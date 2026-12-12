@@ -1,0 +1,91 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      # Optional signing secrets (Settings > Secrets and variables > Actions). Without them a debug-signed APK is produced.
+      KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+      KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Generate Android project
+        run: npx cap add android
+
+      - name: Apply native customisations (icons, immersive mode, landscape, version)
+        run: |
+          set -e
+          RES=android/app/src/main/res
+          # launcher icons + adaptive-icon background colour
+          cp -r android-overrides/res/mipmap-* "$RES"/
+          cp android-overrides/res/values/ic_launcher_background.xml "$RES/values/"
+          # dark splash image in every density that already has one
+          find "$RES" -name 'splash.png' -exec cp android-overrides/res/_splash/splash.png {} \;
+          # immersive MainActivity
+          cp android-overrides/java/MainActivity.java android/app/src/main/java/com/crownofashes/game/MainActivity.java
+          # landscape orientation
+          MANIFEST=android/app/src/main/AndroidManifest.xml
+          sed -i 's/<activity/<activity android:screenOrientation="sensorLandscape"/' "$MANIFEST"
+          # version
+          sed -i -E "s/versionCode [0-9]+/versionCode ${{ github.run_number }}/; s/versionName \"[^\"]*\"/versionName \"3.0.${{ github.run_number }}\"/" android/app/build.gradle
+
+      - run: npx cap sync android
+
+      - name: Build debug APK
+        run: cd android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+
+      - name: Build signed release APK
+        if: env.KEYSTORE_B64 != ''
+        run: |
+          set -e
+          cd android && ./gradlew assembleRelease --no-daemon
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "$KEYSTORE_B64" | base64 -d > release.jks
+          "$BT/zipalign" -p -f 4 app/build/outputs/apk/release/app-release-unsigned.apk aligned.apk
+          "$BT/apksigner" sign --ks release.jks --ks-pass env:KS_PASS --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASS --out app/build/outputs/apk/release/CrownOfAshes-release.apk aligned.apk
+          rm -f release.jks aligned.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CrownOfAshes-APK
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/app/build/outputs/apk/release/CrownOfAshes-release.apk
+          if-no-files-found: warn
+
+      - name: Publish GitHub Release (on version tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/app/build/outputs/apk/release/CrownOfAshes-release.apk
+            
